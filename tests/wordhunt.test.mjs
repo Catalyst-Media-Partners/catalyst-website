@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dailyGrid,puzzleDay,adjacent,pathWord,wordPoints,isWord,WordHuntRoom,rankPlayers} from '../src/privategames/wordhunt.mjs';
+import {dailyGrid,puzzleDay,adjacent,pathWord,wordPoints,isWord,WordHuntRoom,rankPlayers,countReachableByLength} from '../src/privategames/wordhunt.mjs';
 import {getWordPool} from '../src/privategames/dictionary.mjs';
 import worker from '../src/route-handler.mjs';
 const day='2026-12-24', origin='https://catalystmediapartners.com';
@@ -66,4 +66,23 @@ test('separate day room routing does not touch Hangman',async()=>{
  const env={WORDHUNT_ROOMS:{idFromName:n=>n,get:id=>({fetch:async req=>{seen={id,day:req.headers.get('X-Wordhunt-Day')};return Response.json({ok:true})}})},HANGMAN_ROOMS:{idFromName(){throw Error('wrong room')}}};
  const response=await worker.fetch(new Request(origin+'/privategames/wordhunt/api'),env);
  assert.equal(response.status,200);assert.equal(seen.id,'wordhunt-v1:'+seen.day);
+});
+
+test('numeric counts equal exhaustive dictionary paths with no duplicate path inflation',()=>{
+ const totals=countReachableByLength(grid),expected={};
+ for(const {word} of getWordPool({vocabulary:'dictionary',minLength:3,maxLength:15})){
+  if(findPath(word)){expected[word.length]=(expected[word.length]||0)+1;}
+ }
+ assert.deepEqual(totals,expected);assert.ok(Object.values(totals).every(Number.isInteger));
+ // The result is an aggregate, never a solution list.
+ assert.ok(Object.keys(totals).every(k=>Number(k)>=3&&Number(k)<=15));
+});
+test('personal state returns numeric board totals before and after submission',async()=>{
+ const room=new WordHuntRoom({storage:storage()});
+ const before=await (await room.fetch(request({action:'state',token}))).json();
+ const after=await (await room.fetch(request({action:'submit',token,day,path}))).json();
+ assert.deepEqual(before.wordTotals,after.wordTotals);
+ assert.equal(before.me.words.length,0);assert.equal(after.me.words.length,1);
+ assert.ok(after.wordTotals[after.word.length]>=1);
+ assert.deepEqual(before.grid,after.grid);
 });

@@ -9,7 +9,7 @@ A player gets points for each unique word, independently of others.
 
 The browser stores an independent random 256-bit player token locally.
 The server hashes this token; it is not shared with the leaderboard.
-Other players see names, word counts and points, not the found words.
+Other players see names, word counts and points, not the found words. Personal progress includes the number found and still reachable by word length. The exact totals are calculated server-side and no solutions are sent.
 Use the same browser to resume. No Hangman state or push settings are changed.
 The new WordHuntRoom SQLite Durable Object namespace is added with its own
 migration; day rooms and their transactional word records are isolated from Hangman.

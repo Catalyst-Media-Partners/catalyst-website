@@ -20,12 +20,29 @@ function choose(i){
  if(path.length&&!adjacent(path.at(-1),i)){notice('Choose a neighboring tile.');return;}
  path.push(i);notice('');renderPath();
 }
+function renderTally(totals,words){
+ if(!totals){return;}
+ const found={};for(const word of new Set(words)){found[word.length]=(found[word.length]||0)+1;}
+ const rows=Object.entries(totals).sort(([a],[b])=>Number(a)-Number(b));
+ const total=rows.reduce((n,[,count])=>n+count,0);
+ el('tally-summary').textContent=words.length+' / '+total+' found';
+ el('tally-rows').replaceChildren(...rows.map(([length,count])=>{
+  const n=found[length]||0,remaining=Math.max(0,count-n);
+  const row=document.createElement('div');row.className='tally-row'+(!remaining?' complete':'');
+  const label=document.createElement('span');label.textContent=length+' letters';
+  const bar=document.createElement('div');bar.className='tally-bar';bar.setAttribute('aria-hidden','true');
+  const fill=document.createElement('i');fill.style.width=(100*Math.min(1,n/count))+'%';bar.append(fill);label.append(bar);
+  const done=document.createElement('span');done.className='done';done.textContent=n;
+  const left=document.createElement('span');left.textContent=remaining;
+  row.append(label,done,left);return row;
+ }));
+}
 function render(data){
  if(data.day!==day||!grid.length){
   day=data.day;grid=data.grid;path=[];el('day').textContent='DAILY CHALLENGE · '+new Date(day+'T12:00:00Z').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
   el('grid').replaceChildren(...grid.map((letter,i)=>{const b=document.createElement('button');b.className='tile';b.type='button';b.append(letter,document.createElement('small'));b.setAttribute('aria-label','Tile '+(i+1)+': '+letter);b.addEventListener('click',()=>choose(i));return b}));
  }
- const me=data.me||{points:0,words:[]};el('score').textContent=me.points;el('count').textContent=me.words.length+' words';
+ const me=data.me||{points:0,words:[]};el('score').textContent=me.points;el('count').textContent=me.words.length+' words';renderTally(data.wordTotals,me.words);
  el('finds').replaceChildren(...me.words.slice().reverse().map(w=>{const s=document.createElement('span');s.className='chip';s.textContent=w.toUpperCase();return s}));
  if(!me.words.length){const p=document.createElement('span');p.className='empty';p.textContent='Your discoveries will appear here.';el('finds').append(p)}
  el('leaders').replaceChildren(...data.leaderboard.map((p,i)=>{const li=document.createElement('li');if(p.me)li.className='me';for(const [cls,t] of [['rank','#'+(i+1)],['player',p.name+(p.me?' (you)':'')+' · '+p.count+' words'],['points',p.points+' pts']]){let s=document.createElement('span');s.className=cls;s.textContent=t;li.append(s)}return li}));
