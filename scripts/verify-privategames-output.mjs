@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync,existsSync} from 'node:fs';
 
-for (const path of ['index.html','game.js','notifications.js','sw.js','manifest.webmanifest','icon.svg','icon-192.png','icon-512.png','badge.png','dictionary.html']) {
+for (const path of ['index.html','game.js','notifications.js','sw.js','manifest.webmanifest','icon.svg','icon-192.png','icon-512.png','badge.png','dictionary.html','wordhunt/index.html','wordhunt/hunt.js','wordhunt/hunt.css']) {
   assert.deepEqual(readFileSync('public/privategames/'+path),readFileSync('privategames/'+path),'Game asset not included exactly: '+path);
 }
 const html=readFileSync('public/privategames/index.html','utf8');

@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {dailyGrid,puzzleDay,adjacent,pathWord,wordPoints,isWord,WordHuntRoom,rankPlayers} from '../src/privategames/wordhunt.mjs';
+import {getWordPool} from '../src/privategames/dictionary.mjs';
+import worker from '../src/route-handler.mjs';
+const day='2026-12-24', origin='https://catalystmediapartners.com';
+const token='a'.repeat(64), token2='b'.repeat(64);
+const grid=dailyGrid(day);
+function findPath(word,g=grid){
+ function dfs(path,remaining){
+   if(!remaining)return path;
+   for(let i=0;i<16;i++)if(!path.includes(i)&&(!path.length||adjacent(path.at(-1),i))&&remaining.startsWith(g[i].toLowerCase())){
+      const hit=dfs([...path,i],remaining.slice(g[i].length));if(hit)return hit;
+   }
+   return null;
+ }
+ return dfs([],word);
+}
+const paths=getWordPool({vocabulary:'easy',minLength:3,maxLength:6}).map(({word})=>findPath(word)).filter(Boolean);
+const path=paths[0],path2=paths[1];
+function storage(){
+ const values=new Map();
+ const store={get:async k=>structuredClone(values.get(k)),put:async(k,v)=>{values.set(k,structuredClone(v))},list:async({prefix,limit=Infinity})=>new Map([...values].filter(([key])=>key.startsWith(prefix)).slice(0,limit).map(([k,v])=>[k,structuredClone(v)]))};
+ let queue=Promise.resolve();
+ store.transaction=fn=>{const run=queue.then(()=>fn(store));queue=run.catch(()=>{});return run;};
+ return store;
+}
+function request(body,options={}){
+ return new Request(origin+'/privategames/wordhunt/api',{method:'POST',headers:{Origin:origin,'Content-Type':'application/json','X-Wordhunt-Day':day,...options},body:JSON.stringify(body)});
+}
+test('Pacific date changes at midnight and grid is deterministic, 16 tiles',()=>{
+ assert.equal(puzzleDay(new Date('2026-12-24T07:59:59Z')),'2026-12-23');
+ assert.equal(puzzleDay(new Date('2026-12-24T08:00:00Z')),day);
+ assert.deepEqual(grid,dailyGrid(day));assert.notDeepEqual(grid,dailyGrid('2026-12-25'));
+ assert.equal(grid.length,16);assert.ok(grid.every(t=>/^(QU|[A-PR-Z])$/.test(t)));assert.ok(paths.length>=3);
+});
+test('adjacency, QU, duplicates, invalid paths and scoring',()=>{
+ const mock=['QU','I','T','S','A','R','E','O','C','A','T','E','D','O','G','S'];
+ assert.equal(pathWord(mock,[0,1,2]),'quit');assert.equal(pathWord(mock,[0,1]),'qui');
+ assert.equal(pathWord(mock,[0,1,0]),null);assert.equal(pathWord(mock,[0,15,14]),null);
+ assert.equal(pathWord(mock,[0,4.1,5]),null);assert.equal(pathWord(mock,[1,2]),null);
+ assert.equal(pathWord(mock,[8,9,10]),'cat');assert.equal(isWord('cat'),true);assert.equal(isWord('zzzzz'),false);
+ assert.equal(wordPoints('cat'),1);assert.equal(wordPoints('stone'),2);assert.equal(wordPoints('diamonds'),11);
+});
+test('players submit at any time, duplicates do not score, no leaked tokens or other words',async()=>{
+ const room=new WordHuntRoom({storage:storage()});
+ const submit=(t,p,n='Player')=>room.fetch(request({action:'submit',token:t,name:n,day,path:p}));
+ const both=await Promise.all([submit(token,path,'One'),submit(token,path,'One')]);
+ assert.deepEqual(both.map(r=>r.status).sort(),[200,409]);
+ assert.equal((await submit(token2,path2,'Two')).status,200);
+ const one=await room.fetch(request({action:'state',token,name:'One'}));
+ const state=await one.json();assert.equal(state.me.words.length,1);assert.equal(state.leaderboard.length,2);
+ assert.ok(state.leaderboard.every(p=>!('words' in p)&&!('token' in p)));assert.equal(state.leaderboard.filter(p=>p.me).length,1);
+ assert.equal(state.me.points,wordPoints(pathWord(grid,path)));
+ const otherDay=await room.fetch(request({action:'submit',token,day:'2026-12-23',path}));
+ assert.equal(otherDay.status,409);
+});
+test('rejects cross-origin and invalid actions',async()=>{
+ const room=new WordHuntRoom({storage:storage()});
+ assert.equal((await room.fetch(request({action:'state',token},{Origin:'https://evil.example'}))).status,403);
+ assert.equal((await room.fetch(request({action:'submit',token:'fake',day,path}))).status,400);
+ assert.equal((await room.fetch(request({action:'submit',token,day,path:[0,15,14]}))).status,400);
+});
+test('separate day room routing does not touch Hangman',async()=>{
+ let seen;
+ const env={WORDHUNT_ROOMS:{idFromName:n=>n,get:id=>({fetch:async req=>{seen={id,day:req.headers.get('X-Wordhunt-Day')};return Response.json({ok:true})}})},HANGMAN_ROOMS:{idFromName(){throw Error('wrong room')}}};
+ const response=await worker.fetch(new Request(origin+'/privategames/wordhunt/api'),env);
+ assert.equal(response.status,200);assert.equal(seen.id,'wordhunt-v1:'+seen.day);
+});

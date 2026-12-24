@@ -92,7 +92,7 @@ jobs:
           jq -e '.success == true and (.result.deployments | length > 0) and (.result.deployments[0].versions[0].percentage == 100)' /tmp/catalyst-deployments.json > /dev/null
           curl --fail --silent --show-error --max-time 30 --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/settings" > /tmp/catalyst-worker-settings.json
           jq -e '.success == true and (.result.bindings | type == "array")' /tmp/catalyst-worker-settings.json > /dev/null
-          jq -e '.success == true and any(.result.bindings[]; .name == "ASSETS" and .type == "assets") and any(.result.bindings[]; .name == "HANGMAN_ROOMS" and .type == "durable_object_namespace" and .class_name == "HangmanRoom")' /tmp/catalyst-worker-settings.json > /dev/null
+          jq -e '.success == true and any(.result.bindings[]; .name == "ASSETS" and .type == "assets") and any(.result.bindings[]; .name == "HANGMAN_ROOMS" and .type == "durable_object_namespace" and .class_name == "HangmanRoom") and any(.result.bindings[]; .name == "WORDHUNT_ROOMS" and .type == "durable_object_namespace" and .class_name == "WordHuntRoom")' /tmp/catalyst-worker-settings.json > /dev/null
           # Confirm the same deployment includes static assets and the persistent game room.
           jq -r '"Verified Catalyst production Worker 100% deployment: " + .result.deployments[0].id' /tmp/catalyst-deployments.json
       - name: Check workers.dev preview without weakening Cloudflare restrictions

@@ -17,3 +17,11 @@ class_name = "HangmanRoom"
 tag = "privategames-v1"
 new_sqlite_classes = ["HangmanRoom"]
 
+
+[[durable_objects.bindings]]
+name = "WORDHUNT_ROOMS"
+class_name = "WordHuntRoom"
+
+[[migrations]]
+tag = "wordhunt-v1"
+new_sqlite_classes = ["WordHuntRoom"]
