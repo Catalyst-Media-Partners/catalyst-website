@@ -63,9 +63,40 @@ export function isWord(word) {
   lexicon ??= new Set(getWordPool({vocabulary:'dictionary',minLength:3,maxLength:15}).map(x=>x.word));
   return lexicon.has(word);
 }
+// Count every distinct dictionary word reachable under the same exact tile
+// rules used to score submissions. Only numeric totals leave the server.
+let fullTrie;
+const totalCache=new Map();
+export function countReachableByLength(grid) {
+  const key=grid.join(',');
+  if(totalCache.has(key))return {...totalCache.get(key)};
+  if(!fullTrie){
+    fullTrie={};
+    for(const {word} of getWordPool({vocabulary:'dictionary',minLength:3,maxLength:15})){
+      let n=fullTrie;
+      for(const c of word)n=n[c]??={};
+      n.word=word;
+    }
+  }
+  const seen=new Set(),counts={};
+  function walk(index,node,used){
+    for(const c of grid[index].toLowerCase()){node=node[c];if(!node)return;}
+    if(node.word&&!seen.has(node.word)){
+      seen.add(node.word);
+      const length=node.word.length;
+      counts[length]=(counts[length]||0)+1;
+    }
+    used|=1<<index;
+    for(let j=0;j<16;j++)if(!(used&(1<<j))&&adjacent(index,j))walk(j,node,used);
+  }
+  for(let i=0;i<16;i++)walk(i,fullTrie,0);
+  if(totalCache.size>=3)totalCache.delete(totalCache.keys().next().value);
+  totalCache.set(key,counts);
+  return {...counts};
+}
 const TOKEN=/^[a-f0-9]{64}$/;
 const KEY='player:';
-const MAX_PLAYERS=64, MAX_WORDS=300;
+const MAX_PLAYERS=64;
 const safeName=name=>typeof name==='string'?name.trim().replace(/[\x00-\x1f\x7f]/g,'').slice(0,32):'';
 const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow','X-Content-Type-Options':'nosniff'}});
 async function playerKey(token) {
@@ -80,8 +111,8 @@ export function rankPlayers(rows,me) {
 export class WordHuntRoom {
   constructor(ctx){this.storage=ctx.storage;}
   async fetch(request) {
-    const url=new URL(request.url), day=request.headers.get('X-Wordhunt-Day')||puzzleDay(), grid=dailyGrid(day);
-    if (request.method==='GET') return json({day,grid,leaderboard:rankPlayers(await this.storage.list({prefix:KEY}))});
+    const url=new URL(request.url), day=request.headers.get('X-Wordhunt-Day')||puzzleDay(), grid=dailyGrid(day), wordTotals=countReachableByLength(grid);
+    if (request.method==='GET') return json({day,grid,wordTotals,leaderboard:rankPlayers(await this.storage.list({prefix:KEY}))});
     if(request.method!=='POST')return json({error:'Use GET or POST.'},405);
     if(request.headers.get('Origin')!==url.origin)return json({error:'Open Word Hunt on this site.'},403);
     if(!request.headers.get('Content-Type')?.startsWith('application/json'))return json({error:'Invalid request.'},415);
@@ -98,7 +129,7 @@ export class WordHuntRoom {
     const name=safeName(data.name)||'Guest';
     if(data.action==='state'){
       const old=await this.storage.get(key);
-      return json({day,grid,me:old?{name:old.name,points:old.points,words:old.words}:{name,points:0,words:[]},leaderboard:rankPlayers(await this.storage.list({prefix:KEY}),key)});
+      return json({day,grid,wordTotals,me:old?{name:old.name,points:old.points,words:old.words}:{name,points:0,words:[]},leaderboard:rankPlayers(await this.storage.list({prefix:KEY}),key)});
     }
     if(data.day!==day)return json({error:'A new daily grid is ready. Refresh to play.',code:'new-day'},409);
     const word=pathWord(grid,data.path);
@@ -111,13 +142,12 @@ export class WordHuntRoom {
         p={name,points:0,words:[]};
       }
       if(p.words.includes(word))return {error:'You already found that word!',status:409};
-      if(p.words.length>=MAX_WORDS)return {error:'Today’s word limit reached.',status:429};
       const points=wordPoints(word);
       p.name=name;p.points+=points;p.words.push(word);
       await txn.put(key,p);
       return {p,points};
     });
     if(result.error)return json({error:result.error},result.status);
-    return json({day,grid,word,earned:result.points,me:{name:result.p.name,points:result.p.points,words:result.p.words},leaderboard:rankPlayers(await this.storage.list({prefix:KEY}),key)});
+    return json({day,grid,wordTotals,word,earned:result.points,me:{name:result.p.name,points:result.p.points,words:result.p.words},leaderboard:rankPlayers(await this.storage.list({prefix:KEY}),key)});
   }
 }
