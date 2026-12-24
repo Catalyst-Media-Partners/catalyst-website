@@ -3,7 +3,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex, nofollow"><meta name="theme-color" content="#f5f2e9">
 <title>Word Hunt · Word Lab</title><link rel="icon" href="/privategames/icon.svg">
-<link rel="stylesheet" href="./hunt.css?v=3"></head>
+<link rel="stylesheet" href="./hunt.css?v=4"></head>
 <body><div class="shell">
 <header><a class="brand" href="/privategames/"><span>W</span> WORD LAB</a><a href="/privategames/">← Hangman</a></header>
 <section class="intro"><div><div class="eyebrow" id="day">DAILY CHALLENGE</div><h1>Word Hunt<span>.</span></h1><p>Same letters. Different discoveries. Play at your own pace.</p></div><div class="score"><strong id="score">0</strong><span>YOUR POINTS</span></div></section>
@@ -17,7 +17,9 @@
 <p class="help">Tap adjacent letters, including diagonals. Use a tile only once per word. Find words of 3+ letters; longer words earn more points.</p></section>
 <aside><div class="aside-head"><div><div class="eyebrow">THE DAILY RACE</div><h2>Leaderboard</h2></div><button class="quiet" id="refresh">↻ Refresh</button></div>
 <ol id="leaders" aria-live="polite"></ol>
+<section class="round-vote"><div class="vote-head"><div><div class="eyebrow">PLAY TOGETHER</div><h2>New game?</h2></div><button id="vote-button" class="quiet" disabled>Vote for new game</button></div><p id="vote-count" role="status">Loading vote…</p><div class="tally-bar"><i id="vote-bar"></i></div><p class="help">At least 60% of the day's players must agree. Previous round scores are saved. You can withdraw your vote until a new round starts.</p></section>
+<details id="last-round" hidden><summary>Previous round results</summary><ol id="last-leaders"></ol></details>
 <div class="my-head"><h2>Your finds</h2><span id="count">0 words</span></div><div id="finds"></div>
 <p class="help">The same board is available to everyone until midnight Pacific. Your finds are private to this browser; scores are shared with the group.</p></aside></main>
 <footer>3–4 letters: 1 pt · 5: 2 · 6: 3 · 7: 5 · 8+: 11 <a href="/privategames/dictionary.html">Dictionary & credits</a></footer>
-</div><script type="module" src="./hunt.js?v=3"></script></body></html>
+</div><script type="module" src="./hunt.js?v=4"></script></body></html>

@@ -19,3 +19,5 @@ After deployment verify the new game link, HTML, API day/grid/leaderboard, and
 the existing Hangman state endpoint without sending any guesses to it.
 
 A personal clue may be requested for any remaining word or a selected length. It gives the starting letter, length and redacted short dictionary definition, never the word or its tile path. Clues do not alter scores.
+
+Players may opt into a new same-day round or withdraw their vote. The required votes are ceil(eligible players × 0.6), where eligible means a player has found at least one word in a round that day. A daily roster carries across reset rounds. A new grid starts only when the required vote count is reached; the previous leaderboard and all historical per-round score rows are retained, and stale submissions are rejected. Midnight Pacific still begins a new day.

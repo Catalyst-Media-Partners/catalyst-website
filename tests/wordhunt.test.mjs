@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dailyGrid,puzzleDay,adjacent,pathWord,wordPoints,isWord,WordHuntRoom,rankPlayers,countReachableByLength,personalClue} from '../src/privategames/wordhunt.mjs';
+import {dailyGrid,puzzleDay,adjacent,pathWord,wordPoints,isWord,WordHuntRoom,rankPlayers,countReachableByLength,personalClue,requiredVotes,roundGrid} from '../src/privategames/wordhunt.mjs';
 import {getWordPool} from '../src/privategames/dictionary.mjs';
 import worker from '../src/route-handler.mjs';
 const day='2026-12-24', origin='https://catalystmediapartners.com';
@@ -104,4 +104,37 @@ test('personal clue endpoint is read-only, validates requested length, excludes 
  const d=await r.json();assert.equal(r.status,200);assert.deepEqual(d.me,submit.me);assert.deepEqual(d.leaderboard,submit.leaderboard);
  assert.ok(d.clue.letter&&d.clue.definition);assert.equal('answer' in d.clue,false);
  assert.equal((await room.fetch(request({action:'clue',token,day,length:2}))).status,400);
+});
+
+test('reset requires at least 60 percent, with one vote per player and opt-out',async()=>{
+ assert.deepEqual([1,2,3,4,5,6,7,8,9,10].map(requiredVotes),[1,2,2,3,3,4,5,5,6,6]);
+ const room=new WordHuntRoom({storage:storage()});
+ const tokens=['a','b','c','d','e'].map(t=>t.repeat(64));
+ const send=async(action,token,round=1)=>room.fetch(request({action,token,day,round,name:token[0],path}));
+ const outsider='f'.repeat(64);
+ assert.equal((await send('vote',outsider)).status,403);
+ for(const t of tokens)assert.equal((await send('submit',t)).status,200);
+ let state=await (await send('state',tokens[0])).json();
+ assert.equal(state.vote.eligible,5);assert.equal(state.vote.required,3);
+ state=await (await send('vote',tokens[0])).json();assert.equal(state.vote.count,1);assert.equal(state.round,1);
+ state=await (await send('vote',tokens[0])).json();assert.equal(state.vote.count,1);
+ state=await (await send('vote',tokens[1])).json();assert.equal(state.vote.count,2);assert.equal(state.round,1);
+ state=await (await send('withdraw',tokens[0])).json();assert.equal(state.vote.count,1);assert.equal(state.vote.voted,false);
+ state=await (await send('vote',tokens[2])).json();assert.equal(state.vote.count,2);assert.deepEqual(state.grid,grid);
+ state=await (await send('vote',tokens[3])).json();assert.equal(state.advanced,true);assert.equal(state.round,2);assert.notDeepEqual(state.grid,grid);
+ assert.equal(state.leaderboard.length,0);assert.equal(state.me.points,0);assert.equal(state.previous.leaderboard.length,5);assert.ok(state.previous.leaderboard.every(p=>p.points===wordPoints(pathWord(grid,path))));
+ assert.equal(state.vote.eligible,5);assert.equal(state.vote.count,0);
+ const stale=await send('submit',tokens[4]);assert.equal(stale.status,409);assert.equal((await stale.json()).code,'new-round');
+ state=await (await send('state',tokens[0])).json();assert.equal(state.round,2);assert.equal(state.vote.canVote,true);assert.deepEqual(state.grid,roundGrid(day,2));
+});
+test('four-player round keeps existing game until third affirmative vote; simultaneous votes cannot reset twice',async()=>{
+ const room=new WordHuntRoom({storage:storage()});
+ const tokens=['a','b','c','d'].map(t=>t.repeat(64));
+ const send=(action,token)=>room.fetch(request({action,token,day,round:1,name:token[0],path}));
+ for(const t of tokens)await send('submit',t);
+ await send('vote',tokens[0]);let s=await (await send('vote',tokens[1])).json();
+ assert.equal(s.round,1);assert.equal(s.vote.required,3);assert.equal(s.leaderboard.length,4);
+ const r=await Promise.all([send('vote',tokens[2]),send('vote',tokens[3])]);
+ assert.deepEqual(r.map(x=>x.status).sort(),[200,409]);
+ s=await (await send('state',tokens[0])).json();assert.equal(s.round,2);assert.equal(s.previous.leaderboard.length,4);
 });
