@@ -4,14 +4,14 @@ const write=(key,value)=>{try{localStorage.setItem(key,value)}catch{}};
 let token=read('wordhunt.token');
 if(!/^[a-f0-9]{64}$/.test(token||'')){token=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');write('wordhunt.token',token)}
 el('name').value=read('wordhunt.name')||read('privategames.name')||'';
-let day='',grid=[],path=[],busy=false,serial=0;
+let day='',grid=[],path=[],busy=false,serial=0,clueCursor=0,clueRemaining=0;
 const notice=t=>{el('notice').textContent=t};
 const adjacent=(a,b)=>a!==b&&Math.abs(a%4-b%4)<=1&&Math.abs(Math.floor(a/4)-Math.floor(b/4))<=1;
 function renderPath(){
  const word=path.map(i=>grid[i]).join('');
  el('word').textContent=word||'Tap letters';
  document.querySelectorAll('.tile').forEach((b,i)=>{const position=path.indexOf(i);b.classList.toggle('selected',position>=0);b.setAttribute('aria-pressed',String(position>=0));b.querySelector('small').textContent=position>=0?position+1:''});
- el('submit').disabled=busy||word.length<3;el('back').disabled=busy||!path.length;el('clear').disabled=busy||!path.length;
+ el('submit').disabled=busy||word.length<3;el('back').disabled=busy||!path.length;el('clear').disabled=busy||!path.length;el('clue-button').disabled=busy||!day||!clueRemaining;
 }
 function choose(i){
  if(busy)return;
@@ -26,6 +26,10 @@ function renderTally(totals,words){
  const rows=Object.entries(totals).sort(([a],[b])=>Number(a)-Number(b));
  const total=rows.reduce((n,[,count])=>n+count,0);
  el('tally-summary').textContent=words.length+' / '+total+' found';
+ clueRemaining=Math.max(0,total-words.length);
+ const picker=el('clue-length'),chosen=picker.value;
+ picker.replaceChildren(new Option('Any length','0'),...rows.filter(([length,count])=>count>(found[length]||0)).map(([length])=>new Option(length+' letters',length)));
+ if([...picker.options].some(o=>o.value===chosen))picker.value=chosen;
  el('tally-rows').replaceChildren(...rows.map(([length,count])=>{
   const n=found[length]||0,remaining=Math.max(0,count-n);
   const row=document.createElement('div');row.className='tally-row'+(!remaining?' complete':'');
@@ -39,7 +43,7 @@ function renderTally(totals,words){
 }
 function render(data){
  if(data.day!==day||!grid.length){
-  day=data.day;grid=data.grid;path=[];el('day').textContent='DAILY CHALLENGE · '+new Date(day+'T12:00:00Z').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+  day=data.day;grid=data.grid;path=[];clueCursor=0;el('clue-result').hidden=true;el('day').textContent='DAILY CHALLENGE · '+new Date(day+'T12:00:00Z').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
   el('grid').replaceChildren(...grid.map((letter,i)=>{const b=document.createElement('button');b.className='tile';b.type='button';b.append(letter,document.createElement('small'));b.setAttribute('aria-label','Tile '+(i+1)+': '+letter);b.addEventListener('click',()=>choose(i));return b}));
  }
  const me=data.me||{points:0,words:[]};el('score').textContent=me.points;el('count').textContent=me.words.length+' words';renderTally(data.wordTotals,me.words);
@@ -65,9 +69,17 @@ el('clear').addEventListener('click',()=>{path=[];renderPath();notice('')});
 el('refresh').addEventListener('click',()=>{if(!busy)refresh(true)});
 el('submit').addEventListener('click',async()=>{
  if(busy)return;busy=true;renderPath();
- try{const data=await call('submit',{path:[...path]});if(data){notice(data.word.toUpperCase()+' · +'+data.earned+' points!');path=[];}}
+ try{const data=await call('submit',{path:[...path]});if(data){notice(data.word.toUpperCase()+' · +'+data.earned+' points!');path=[];el('clue-result').hidden=true;}}
  catch(e){notice(e.message);}
  finally{busy=false;renderPath();}
+});
+el('clue-length').addEventListener('change',()=>{clueCursor=0;el('clue-result').hidden=true;});
+el('clue-button').addEventListener('click',async()=>{
+ if(busy||!clueRemaining)return;busy=true;renderPath();
+ try{
+  const result=await call('clue',{length:Number(el('clue-length').value),cursor:clueCursor});
+  if(result?.clue){const c=result.clue;const p=el('clue-result');p.textContent=c.letter+' · '+c.length+' letters — '+c.definition;p.hidden=false;clueCursor++;}
+ }catch(e){notice(e.message);}finally{busy=false;renderPath();}
 });
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
 setInterval(()=>{if(!document.hidden)refresh()},20000);

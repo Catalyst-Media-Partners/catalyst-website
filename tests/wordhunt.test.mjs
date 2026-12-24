@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {dailyGrid,puzzleDay,adjacent,pathWord,wordPoints,isWord,WordHuntRoom,rankPlayers,countReachableByLength} from '../src/privategames/wordhunt.mjs';
+import {dailyGrid,puzzleDay,adjacent,pathWord,wordPoints,isWord,WordHuntRoom,rankPlayers,countReachableByLength,personalClue} from '../src/privategames/wordhunt.mjs';
 import {getWordPool} from '../src/privategames/dictionary.mjs';
 import worker from '../src/route-handler.mjs';
 const day='2026-12-24', origin='https://catalystmediapartners.com';
@@ -85,4 +85,23 @@ test('personal state returns numeric board totals before and after submission',a
  assert.equal(before.me.words.length,0);assert.equal(after.me.words.length,1);
  assert.ok(after.wordTotals[after.word.length]>=1);
  assert.deepEqual(before.grid,after.grid);
+});
+
+test('clues are for reachable, unfound words and never include the answer or path',()=>{
+ const pool=getWordPool({vocabulary:'dictionary',minLength:3,maxLength:15}).filter(e=>findPath(e.word));
+ const target=pool.find(e=>e.clue&&e.word.length>=4);
+ const found=pool.filter(e=>e.word!==target.word).map(e=>e.word);
+ const clue=personalClue(grid,found,target.word.length,0);
+ assert.deepEqual(Object.keys(clue).sort(),['definition','length','letter']);
+ assert.equal(clue.letter,target.word[0].toUpperCase());assert.equal(clue.length,target.word.length);
+ assert.ok(clue.definition.length<=126);assert.ok(!clue.definition.toLowerCase().includes(target.word));
+ assert.equal(personalClue(grid,[...found,target.word],0,0),null);
+});
+test('personal clue endpoint is read-only, validates requested length, excludes previous finds',async()=>{
+ const room=new WordHuntRoom({storage:storage()});
+ const submit=await (await room.fetch(request({action:'submit',token,day,path}))).json();
+ const r=await room.fetch(request({action:'clue',token,day,length:0,cursor:0}));
+ const d=await r.json();assert.equal(r.status,200);assert.deepEqual(d.me,submit.me);assert.deepEqual(d.leaderboard,submit.leaderboard);
+ assert.ok(d.clue.letter&&d.clue.definition);assert.equal('answer' in d.clue,false);
+ assert.equal((await room.fetch(request({action:'clue',token,day,length:2}))).status,400);
 });
