@@ -64,26 +64,27 @@ export function isWord(word) {
   return lexicon.has(word);
 }
 // Count every distinct dictionary word reachable under the same exact tile
-// rules used to score submissions. Only numeric totals leave the server.
+// rules used to score submissions. Only numeric totals and explicitly requested
+// personal clues leave the server; the answer catalog is never returned.
 let fullTrie;
 const totalCache=new Map();
-export function countReachableByLength(grid) {
+function reachableCatalog(grid) {
   const key=grid.join(',');
-  if(totalCache.has(key))return {...totalCache.get(key)};
+  if(totalCache.has(key))return totalCache.get(key);
   if(!fullTrie){
     fullTrie={};
-    for(const {word} of getWordPool({vocabulary:'dictionary',minLength:3,maxLength:15})){
+    for(const entry of getWordPool({vocabulary:'dictionary',minLength:3,maxLength:15})){
       let n=fullTrie;
-      for(const c of word)n=n[c]??={};
-      n.word=word;
+      for(const c of entry.word)n=n[c]??={};
+      n.entry=entry;
     }
   }
-  const seen=new Set(),counts={};
+  const seen=new Set(),counts={},entries=[];
   function walk(index,node,used){
     for(const c of grid[index].toLowerCase()){node=node[c];if(!node)return;}
-    if(node.word&&!seen.has(node.word)){
-      seen.add(node.word);
-      const length=node.word.length;
+    if(node.entry&&!seen.has(node.entry.word)){
+      seen.add(node.entry.word);entries.push(node.entry);
+      const length=node.entry.word.length;
       counts[length]=(counts[length]||0)+1;
     }
     used|=1<<index;
@@ -91,8 +92,20 @@ export function countReachableByLength(grid) {
   }
   for(let i=0;i<16;i++)walk(i,fullTrie,0);
   if(totalCache.size>=3)totalCache.delete(totalCache.keys().next().value);
-  totalCache.set(key,counts);
-  return {...counts};
+  const catalog={counts,entries};
+  totalCache.set(key,catalog);
+  return catalog;
+}
+export function countReachableByLength(grid){return {...reachableCatalog(grid).counts};}
+export function personalClue(grid,foundWords,length=0,cursor=0){
+  const found=new Set(foundWords);
+  const remaining=reachableCatalog(grid).entries.filter(e=>!found.has(e.word)&&(!length||e.word.length===length)&&typeof e.clue==='string'&&e.clue.trim());
+  if(!remaining.length)return null;
+  const entry=remaining[cursor%remaining.length];
+  // Redact again even though the existing dictionary already masks headwords.
+  let definition=entry.clue.replace(new RegExp(entry.word,'gi'),'____').replace(/\s+/g,' ').trim();
+  if(definition.length>126){const cut=definition.slice(0,123);definition=cut.slice(0,Math.max(cut.lastIndexOf(' '),80))+'…';}
+  return {letter:entry.word[0].toUpperCase(),length:entry.word.length,definition};
 }
 const TOKEN=/^[a-f0-9]{64}$/;
 const KEY='player:';
@@ -124,7 +137,7 @@ export class WordHuntRoom {
       const bytes=new Uint8Array(size);let pos=0;for(const chunk of chunks){bytes.set(chunk,pos);pos+=chunk.byteLength;}
       data=JSON.parse(new TextDecoder().decode(bytes));
     }catch{return json({error:'Invalid request.'},400);}
-    if(!data||!TOKEN.test(data.token||'')||!['state','submit'].includes(data.action))return json({error:'Invalid player or action.'},400);
+    if(!data||!TOKEN.test(data.token||'')||!['state','submit','clue'].includes(data.action))return json({error:'Invalid player or action.'},400);
     const key=await playerKey(data.token);
     const name=safeName(data.name)||'Guest';
     if(data.action==='state'){
@@ -132,6 +145,14 @@ export class WordHuntRoom {
       return json({day,grid,wordTotals,me:old?{name:old.name,points:old.points,words:old.words}:{name,points:0,words:[]},leaderboard:rankPlayers(await this.storage.list({prefix:KEY}),key)});
     }
     if(data.day!==day)return json({error:'A new daily grid is ready. Refresh to play.',code:'new-day'},409);
+    if(data.action==='clue'){
+      const length=data.length??0,cursor=data.cursor??0;
+      if(!Number.isInteger(length)||(length!==0&&(length<3||length>15))||!Number.isSafeInteger(cursor)||cursor<0||cursor>100000)return json({error:'Choose a valid word length.'},400);
+      const p=await this.storage.get(key);
+      const clue=personalClue(grid,p?.words||[],length,cursor);
+      if(!clue)return json({error:'No unfound words with clues at that length.'},404);
+      return json({day,grid,wordTotals,clue,me:p?{name:p.name,points:p.points,words:p.words}:{name,points:0,words:[]},leaderboard:rankPlayers(await this.storage.list({prefix:KEY}),key)});
+    }
     const word=pathWord(grid,data.path);
     if(!word)return json({error:'Connect neighboring tiles to form a word of at least 3 letters.'},400);
     if(!isWord(word))return json({error:'That word is not in our dictionary.'},422);

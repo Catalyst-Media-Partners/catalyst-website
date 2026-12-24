@@ -17,3 +17,5 @@ migration; day rooms and their transactional word records are isolated from Hang
 Run npm run check and worker dry-run before owner-approved production merge.
 After deployment verify the new game link, HTML, API day/grid/leaderboard, and
 the existing Hangman state endpoint without sending any guesses to it.
+
+A personal clue may be requested for any remaining word or a selected length. It gives the starting letter, length and redacted short dictionary definition, never the word or its tile path. Clues do not alter scores.
