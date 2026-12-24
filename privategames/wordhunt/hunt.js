@@ -1,0 +1,57 @@
+const el=id=>document.getElementById(id);
+const read=key=>{try{return localStorage.getItem(key)}catch{return null}};
+const write=(key,value)=>{try{localStorage.setItem(key,value)}catch{}};
+let token=read('wordhunt.token');
+if(!/^[a-f0-9]{64}$/.test(token||'')){token=Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');write('wordhunt.token',token)}
+el('name').value=read('wordhunt.name')||read('privategames.name')||'';
+let day='',grid=[],path=[],busy=false,serial=0;
+const notice=t=>{el('notice').textContent=t};
+const adjacent=(a,b)=>a!==b&&Math.abs(a%4-b%4)<=1&&Math.abs(Math.floor(a/4)-Math.floor(b/4))<=1;
+function renderPath(){
+ const word=path.map(i=>grid[i]).join('');
+ el('word').textContent=word||'Tap letters';
+ document.querySelectorAll('.tile').forEach((b,i)=>{const position=path.indexOf(i);b.classList.toggle('selected',position>=0);b.setAttribute('aria-pressed',String(position>=0));b.querySelector('small').textContent=position>=0?position+1:''});
+ el('submit').disabled=busy||word.length<3;el('back').disabled=busy||!path.length;el('clear').disabled=busy||!path.length;
+}
+function choose(i){
+ if(busy)return;
+ if(path.at(-1)===i){path.pop();renderPath();return;}
+ if(path.includes(i)){notice('Each tile can be used once per word.');return;}
+ if(path.length&&!adjacent(path.at(-1),i)){notice('Choose a neighboring tile.');return;}
+ path.push(i);notice('');renderPath();
+}
+function render(data){
+ if(data.day!==day||!grid.length){
+  day=data.day;grid=data.grid;path=[];el('day').textContent='DAILY CHALLENGE · '+new Date(day+'T12:00:00Z').toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
+  el('grid').replaceChildren(...grid.map((letter,i)=>{const b=document.createElement('button');b.className='tile';b.type='button';b.append(letter,document.createElement('small'));b.setAttribute('aria-label','Tile '+(i+1)+': '+letter);b.addEventListener('click',()=>choose(i));return b}));
+ }
+ const me=data.me||{points:0,words:[]};el('score').textContent=me.points;el('count').textContent=me.words.length+' words';
+ el('finds').replaceChildren(...me.words.slice().reverse().map(w=>{const s=document.createElement('span');s.className='chip';s.textContent=w.toUpperCase();return s}));
+ if(!me.words.length){const p=document.createElement('span');p.className='empty';p.textContent='Your discoveries will appear here.';el('finds').append(p)}
+ el('leaders').replaceChildren(...data.leaderboard.map((p,i)=>{const li=document.createElement('li');if(p.me)li.className='me';for(const [cls,t] of [['rank','#'+(i+1)],['player',p.name+(p.me?' (you)':'')+' · '+p.count+' words'],['points',p.points+' pts']]){let s=document.createElement('span');s.className=cls;s.textContent=t;li.append(s)}return li}));
+ if(!data.leaderboard.length){const li=document.createElement('li');li.textContent='Be the first to find a word!';el('leaders').append(li)}
+ renderPath();
+}
+async function call(action,extra={}){
+ const request=++serial;
+ const name=el('name').value.trim()||'Guest';
+ const response=await fetch('/privategames/wordhunt/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,token,name,day,...extra}),cache:'no-store'});
+ const data=await response.json();
+ if(request!==serial)return null;
+ if(!response.ok){if(data.code==='new-day'){await refresh(true);throw Error('New daily board! Try a new word.')}throw Error(data.error||'Could not contact the game.')}
+ render(data);return data;
+}
+async function refresh(manual=false){if(busy&&!manual)return;try{const data=await call('state');if(data&&manual)notice('Leaderboard updated.')}catch(e){notice(e.message||'Connection lost. Tap Refresh.');}}
+el('name').addEventListener('change',()=>{write('wordhunt.name',el('name').value.trim());});
+el('back').addEventListener('click',()=>{path.pop();renderPath()});
+el('clear').addEventListener('click',()=>{path=[];renderPath();notice('')});
+el('refresh').addEventListener('click',()=>{if(!busy)refresh(true)});
+el('submit').addEventListener('click',async()=>{
+ if(busy)return;busy=true;renderPath();
+ try{const data=await call('submit',{path:[...path]});if(data){notice(data.word.toUpperCase()+' · +'+data.earned+' points!');path=[];}}
+ catch(e){notice(e.message);}
+ finally{busy=false;renderPath();}
+});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+setInterval(()=>{if(!document.hidden)refresh()},20000);
+refresh(true);

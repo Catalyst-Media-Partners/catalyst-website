@@ -1,3 +1,4 @@
+import { puzzleDay } from './privategames/wordhunt.mjs';
 const ROOM_NAME = 'catalyst-hangman-v1';
 const API_PATHS = new Set(['/privategames/api/state', '/privategames/api/socket']);
 
@@ -10,6 +11,19 @@ export default {
     const url = new URL(request.url);
     if (url.pathname !== '/privategames' && !url.pathname.startsWith('/privategames/')) {
       return env.ASSETS.fetch(request);
+    }
+    if (url.pathname === '/privategames/wordhunt/api') {
+      if (!['GET','POST'].includes(request.method)) return errorResponse(405,'Use GET or POST.');
+      if (request.method === 'POST' && request.headers.get('Origin') !== url.origin) return errorResponse(403,'Use this website to play.');
+      try {
+        const day = puzzleDay();
+        const room = env.WORDHUNT_ROOMS.get(env.WORDHUNT_ROOMS.idFromName('wordhunt-v1:'+day));
+        const headers = new Headers(request.headers); headers.set('X-Wordhunt-Day',day);
+        return await room.fetch(new Request(request,{headers}));
+      } catch (error) {
+        console.error('Word Hunt request failed:',error?.message||'unknown error');
+        return errorResponse(503,'Word Hunt is temporarily unavailable. Please retry.');
+      }
     }
     if (url.pathname.startsWith('/privategames/api/')) {
       if (!API_PATHS.has(url.pathname)) return errorResponse(404,'Unknown game endpoint.');

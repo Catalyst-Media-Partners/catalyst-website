@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow"><meta name="theme-color" content="#f5f2e9">
+<title>Word Hunt · Word Lab</title><link rel="icon" href="/privategames/icon.svg">
+<link rel="stylesheet" href="./hunt.css?v=1"></head>
+<body><div class="shell">
+<header><a class="brand" href="/privategames/"><span>W</span> WORD LAB</a><a href="/privategames/">← Hangman</a></header>
+<section class="intro"><div><div class="eyebrow" id="day">DAILY CHALLENGE</div><h1>Word Hunt<span>.</span></h1><p>Same letters. Different discoveries. Play at your own pace.</p></div><div class="score"><strong id="score">0</strong><span>YOUR POINTS</span></div></section>
+<main><section class="play"><div class="row"><label for="name">Playing as</label><input id="name" maxlength="32" placeholder="Your name" autocomplete="nickname"></div>
+<div class="grid" id="grid" aria-label="Today's letter grid"></div>
+<div class="selection"><div><div class="eyebrow">YOUR WORD</div><div id="word" aria-live="polite">Tap letters</div></div><button id="back" class="quiet" aria-label="Undo last tile">↶</button><button id="clear" class="quiet">Clear</button></div>
+<button class="submit" id="submit" disabled>Find word <span>↗</span></button>
+<p id="notice" role="status">Loading today's board…</p>
+<p class="help">Tap adjacent letters, including diagonals. Use a tile only once per word. Find words of 3+ letters; longer words earn more points.</p></section>
+<aside><div class="aside-head"><div><div class="eyebrow">THE DAILY RACE</div><h2>Leaderboard</h2></div><button class="quiet" id="refresh">↻ Refresh</button></div>
+<ol id="leaders" aria-live="polite"></ol>
+<div class="my-head"><h2>Your finds</h2><span id="count">0 words</span></div><div id="finds"></div>
+<p class="help">The same board is available to everyone until midnight Pacific. Your finds are private to this browser; scores are shared with the group.</p></aside></main>
+<footer>3–4 letters: 1 pt · 5: 2 · 6: 3 · 7: 5 · 8+: 11 <a href="/privategames/dictionary.html">Dictionary & credits</a></footer>
+</div><script type="module" src="./hunt.js?v=1"></script></body></html>
