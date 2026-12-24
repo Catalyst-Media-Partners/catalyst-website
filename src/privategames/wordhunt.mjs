@@ -119,56 +119,94 @@ async function playerKey(token) {
 export function rankPlayers(rows,me) {
   return [...rows].filter(([,p])=>p.words.length>0).map(([key,p])=>({name:p.name,points:p.points,count:p.words.length,me:key===me})).sort((a,b)=>b.points-a.points||b.count-a.count||a.name.localeCompare(b.name));
 }
-// No Hangman storage is read or mutated. A day's individual submissions are
-// transactional so double clicks/retries cannot award the same word twice.
+// A round never deletes prior score records. Round 1 keeps the original
+// storage keys and existing board. All later rounds use separate key prefixes.
+const META='game:round';
+const initialMeta=()=>({round:1,roster:[],votes:[]});
+const prefixFor=round=>round===1?KEY:'round:'+round+':player:';
+const recordKey=(round,key)=>prefixFor(round)+key.slice(KEY.length);
+const stableKey=(round,key)=>KEY+key.slice(prefixFor(round).length);
+export const requiredVotes=count=>Math.ceil(count*3/5);
+export const roundGrid=(day,round)=>dailyGrid(round===1?day:day+':round:'+round);
+function voterList(meta,rows){
+  return [...new Set([...meta.roster,...[...rows].filter(([,p])=>p.words.length>0).map(([key])=>stableKey(meta.round,key))])];
+}
+function voteView(meta,roster,me){
+  const eligible=roster.length;
+  return {eligible,required:requiredVotes(eligible),count:meta.votes.filter(k=>roster.includes(k)).length,canVote:roster.includes(me),voted:meta.votes.includes(me)};
+}
+async function loadRound(tx,day,key,meta,rows,extra={}){
+  const grid=roundGrid(day,meta.round), player=rows.get(recordKey(meta.round,key||KEY));
+  const roster=voterList(meta,rows);
+  const previous=meta.round>1?await tx.list({prefix:prefixFor(meta.round-1)}):null;
+  return {day,round:meta.round,grid,wordTotals:countReachableByLength(grid),me:player?{name:player.name,points:player.points,words:player.words}:null,
+    leaderboard:rankPlayers(rows,key?recordKey(meta.round,key):undefined),vote:voteView(meta,roster,key),
+    previous:previous?{round:meta.round-1,leaderboard:rankPlayers(previous,key?recordKey(meta.round-1,key):undefined)}:null,...extra};
+}
+// All votes and submissions are serialized with their round identity inside
+// storage transactions, preventing stale submissions or duplicate resets.
 export class WordHuntRoom {
   constructor(ctx){this.storage=ctx.storage;}
   async fetch(request) {
-    const url=new URL(request.url), day=request.headers.get('X-Wordhunt-Day')||puzzleDay(), grid=dailyGrid(day), wordTotals=countReachableByLength(grid);
-    if (request.method==='GET') return json({day,grid,wordTotals,leaderboard:rankPlayers(await this.storage.list({prefix:KEY}))});
-    if(request.method!=='POST')return json({error:'Use GET or POST.'},405);
-    if(request.headers.get('Origin')!==url.origin)return json({error:'Open Word Hunt on this site.'},403);
-    if(!request.headers.get('Content-Type')?.startsWith('application/json'))return json({error:'Invalid request.'},415);
-    let data;
-    try {
-      const reader=request.body?.getReader(); if(!reader)throw Error();
-      const chunks=[];let size=0;
-      for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>2048){await reader.cancel();return json({error:'Request too large.'},413);}chunks.push(value);}
-      const bytes=new Uint8Array(size);let pos=0;for(const chunk of chunks){bytes.set(chunk,pos);pos+=chunk.byteLength;}
-      data=JSON.parse(new TextDecoder().decode(bytes));
-    }catch{return json({error:'Invalid request.'},400);}
-    if(!data||!TOKEN.test(data.token||'')||!['state','submit','clue'].includes(data.action))return json({error:'Invalid player or action.'},400);
-    const key=await playerKey(data.token);
-    const name=safeName(data.name)||'Guest';
-    if(data.action==='state'){
-      const old=await this.storage.get(key);
-      return json({day,grid,wordTotals,me:old?{name:old.name,points:old.points,words:old.words}:{name,points:0,words:[]},leaderboard:rankPlayers(await this.storage.list({prefix:KEY}),key)});
+    const url=new URL(request.url), day=request.headers.get('X-Wordhunt-Day')||puzzleDay();
+    if(!['GET','POST'].includes(request.method))return json({error:'Use GET or POST.'},405);
+    let data={action:'state'},key=null,name='Guest';
+    if(request.method==='POST'){
+      if(request.headers.get('Origin')!==url.origin)return json({error:'Open Word Hunt on this site.'},403);
+      if(!request.headers.get('Content-Type')?.startsWith('application/json'))return json({error:'Invalid request.'},415);
+      try {
+        const reader=request.body?.getReader();if(!reader)throw Error();
+        const chunks=[];let size=0;
+        for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>2048){await reader.cancel();return json({error:'Request too large.'},413);}chunks.push(value);}
+        const bytes=new Uint8Array(size);let pos=0;for(const chunk of chunks){bytes.set(chunk,pos);pos+=chunk.byteLength;}
+        data=JSON.parse(new TextDecoder().decode(bytes));
+      }catch{return json({error:'Invalid request.'},400);}
+      if(!data||!TOKEN.test(data.token||'')||!['state','submit','clue','vote','withdraw'].includes(data.action))return json({error:'Invalid player or action.'},400);
+      key=await playerKey(data.token);name=safeName(data.name)||'Guest';
     }
-    if(data.day!==day)return json({error:'A new daily grid is ready. Refresh to play.',code:'new-day'},409);
-    if(data.action==='clue'){
-      const length=data.length??0,cursor=data.cursor??0;
-      if(!Number.isInteger(length)||(length!==0&&(length<3||length>15))||!Number.isSafeInteger(cursor)||cursor<0||cursor>100000)return json({error:'Choose a valid word length.'},400);
-      const p=await this.storage.get(key);
-      const clue=personalClue(grid,p?.words||[],length,cursor);
-      if(!clue)return json({error:'No unfound words with clues at that length.'},404);
-      return json({day,grid,wordTotals,clue,me:p?{name:p.name,points:p.points,words:p.words}:{name,points:0,words:[]},leaderboard:rankPlayers(await this.storage.list({prefix:KEY}),key)});
-    }
-    const word=pathWord(grid,data.path);
-    if(!word)return json({error:'Connect neighboring tiles to form a word of at least 3 letters.'},400);
-    if(!isWord(word))return json({error:'That word is not in our dictionary.'},422);
-    const result=await this.storage.transaction(async txn=>{
-      let p=await txn.get(key);
+    const result=await this.storage.transaction(async tx=>{
+      let meta=await tx.get(META)||initialMeta();
+      let rows=await tx.list({prefix:prefixFor(meta.round)});
+      const rkey=key?recordKey(meta.round,key):null;
+      const old=rkey?rows.get(rkey):null;
+      const roster=voterList(meta,rows);
+      const personalized=state=>({...state,me:state.me||(key?{name,points:0,words:[]}:null)});
+      if(data.action==='state')return {value:personalized(await loadRound(tx,day,key,meta,rows))};
+      if(data.day!==day)return {error:'A new daily grid is ready. Refresh to play.',code:'new-day',status:409};
+      if((data.round??1)!==meta.round)return {error:'A new round has started. Refresh to play.',code:'new-round',status:409};
+      if(data.action==='vote'||data.action==='withdraw'){
+        if(!roster.includes(key))return {error:'Find a word to join the voting group.',status:403};
+        let votes=meta.votes.filter(k=>roster.includes(k)&&k!==key);
+        if(data.action==='vote')votes.push(key);
+        let advanced=false;
+        if(data.action==='vote'&&votes.length>=requiredVotes(roster.length)){
+          meta={round:meta.round+1,roster,votes:[]};rows=new Map();advanced=true;
+        }else meta={...meta,roster,votes};
+        await tx.put(META,meta);
+        return {value:personalized(await loadRound(tx,day,key,meta,rows,{advanced}))};
+      }
+      const grid=roundGrid(day,meta.round);
+      if(data.action==='clue'){
+        const length=data.length??0,cursor=data.cursor??0;
+        if(!Number.isInteger(length)||(length!==0&&(length<3||length>15))||!Number.isSafeInteger(cursor)||cursor<0||cursor>100000)return {error:'Choose a valid word length.',status:400};
+        const clue=personalClue(grid,old?.words||[],length,cursor);
+        if(!clue)return {error:'No unfound words with clues at that length.',status:404};
+        return {value:personalized(await loadRound(tx,day,key,meta,rows,{clue}))};
+      }
+      const word=pathWord(grid,data.path);
+      if(!word)return {error:'Connect neighboring tiles to form a word of at least 3 letters.',status:400};
+      if(!isWord(word))return {error:'That word is not in our dictionary.',status:422};
+      let p=old;
       if(!p){
-        if((await txn.list({prefix:KEY,limit:MAX_PLAYERS})).size>=MAX_PLAYERS)return {error:'Today’s room is full.',status:429};
+        if(!roster.includes(key)&&roster.length>=MAX_PLAYERS)return {error:'Today’s room is full.',status:429};
         p={name,points:0,words:[]};
       }
       if(p.words.includes(word))return {error:'You already found that word!',status:409};
-      const points=wordPoints(word);
-      p.name=name;p.points+=points;p.words.push(word);
-      await txn.put(key,p);
-      return {p,points};
+      const points=wordPoints(word);p.name=name;p.points+=points;p.words.push(word);
+      await tx.put(rkey,p);rows.set(rkey,p);
+      return {value:personalized(await loadRound(tx,day,key,meta,rows,{word,earned:points}))};
     });
-    if(result.error)return json({error:result.error},result.status);
-    return json({day,grid,wordTotals,word,earned:result.points,me:{name:result.p.name,points:result.p.points,words:result.p.words},leaderboard:rankPlayers(await this.storage.list({prefix:KEY}),key)});
+    if(result.error)return json({error:result.error,...(result.code?{code:result.code}:{})},result.status);
+    return json(result.value);
   }
 }
